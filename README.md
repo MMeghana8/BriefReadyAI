@@ -136,15 +136,4 @@ npm run build
    - Set environment variable: `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`.
    - Deploy and verify end-to-end analysis against the live backend.
 
-## 12. Round 1 vs Round 2 Improvements
 
-- Replaced prototype/static workflows with an 8-stage FastAPI + Google Gemini structured analysis pipeline.
-- Added the deterministic Python Evidence Verification Engine to eliminate hallucinated confirmed requirements.
-- Built the full 9-tab SaaS workspace with inline brief editing, deliverables checklist, priority-filtered questions, Markdown/PDF export, multilingual support, voice input, and automated backend/frontend test suites.
-
-## 13. Round 3 Roadmap
-
-- Persistent team workspace storage with optional project sharing links.
-- Side-by-side diff view between client request revisions and updated briefs.
-- Native Unicode font embedding for non-Latin scripts in exported PDFs.
-- Direct integrations with Jira, Linear, and Notion for exporting verified tasks.
