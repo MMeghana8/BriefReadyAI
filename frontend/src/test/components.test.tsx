@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ClarificationQuestions } from '../components/ClarificationQuestions';
 import { DeliverablesChecklist } from '../components/DeliverablesChecklist';
 import { InputWorkspace } from '../components/InputWorkspace';
+import { Navbar } from '../components/Navbar';
 import { ProjectBriefEditor } from '../components/ProjectBriefEditor';
 import { EditBriefPage } from '../pages/EditBriefPage';
 import { ExportPage } from '../pages/ExportPage';
@@ -135,6 +136,46 @@ const SAMPLE_ANALYSIS: AnalyzeResponse = {
     acceptance_criteria: ['To be confirmed'],
   },
 };
+
+describe('Navbar Side Panel', () => {
+  it('renders all 5 workspace links, Gemini Ready status, and minimize/expand toggle', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Navbar
+          health={{
+            status: 'ok',
+            version: '2.0.0',
+            environment: 'development',
+            llm_provider: 'Google Gemini',
+            llm_model: 'gemini-3.5-flash-lite',
+            llm_configured: true,
+          }}
+          savedCount={2}
+          hasActiveAnalysis={true}
+          onOpenHistory={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    const nav = screen.getByRole('navigation', { name: 'Primary Navigation' });
+    expect(within(nav).getByRole('link', { name: /Home/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Brief Generator/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Analysis Results/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Edit Brief/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Export/i })).toBeInTheDocument();
+    expect(screen.getByText('Gemini Ready')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Saved Briefs \(2\)/i })).toBeInTheDocument();
+
+    // Minimize side panel
+    await user.click(screen.getByRole('button', { name: /Minimize side panel/i }));
+    expect(screen.getByRole('button', { name: /Expand side panel/i })).toBeInTheDocument();
+
+    // Expand side panel again
+    await user.click(screen.getByRole('button', { name: /Expand side panel/i }));
+    expect(screen.getByRole('button', { name: /Minimize side panel/i })).toBeInTheDocument();
+  });
+});
 
 describe('HomePage', () => {
   it('renders introduction and Start Brief Generator link', () => {
