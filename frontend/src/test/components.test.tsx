@@ -1,0 +1,328 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+import { ClarificationQuestions } from '../components/ClarificationQuestions';
+import { DeliverablesChecklist } from '../components/DeliverablesChecklist';
+import { InputWorkspace } from '../components/InputWorkspace';
+import { ProjectBriefEditor } from '../components/ProjectBriefEditor';
+import { EditBriefPage } from '../pages/EditBriefPage';
+import { ExportPage } from '../pages/ExportPage';
+import { HomePage } from '../pages/HomePage';
+import { ResultsPage } from '../pages/ResultsPage';
+import type { AnalyzeResponse, DeliverableItem } from '../types/analysis';
+
+const SAMPLE_ANALYSIS: AnalyzeResponse = {
+  analysis_id: 'test-123',
+  project_name: 'NovaMart',
+  client_name: 'Nova Retail',
+  analyzed_at: '2026-12-12T05:30:00Z',
+  model_used: 'gemini-2.5-flash',
+  intake: {
+    original_text:
+      'Build a modern e-commerce website with login and payment. Five pages total. Must have eight pages.',
+    normalized_text:
+      'Build a modern e-commerce website with login and payment. Five pages total. Must have eight pages.',
+    detected_language: 'English',
+    output_language: 'English',
+    word_count: 16,
+    char_count: 96,
+  },
+  summary: {
+    total_requirements: 2,
+    confirmed_count: 1,
+    unclear_count: 1,
+    missing_count: 0,
+    ambiguity_count: 1,
+    contradiction_count: 1,
+    verified_evidence_count: 1,
+    unverified_evidence_count: 1,
+  },
+  requirements: [
+    {
+      id: 'REQ-001',
+      title: 'User Login',
+      description: 'Customers must be able to log in.',
+      category: 'functional',
+      status: 'confirmed',
+      evidence: 'login',
+      evidence_verified: true,
+      match_type: 'exact',
+      priority: 'high',
+      verification_note: 'Verified verbatim.',
+    },
+    {
+      id: 'REQ-002',
+      title: 'Modern Design',
+      description: 'Make it modern.',
+      category: 'non_functional',
+      status: 'unclear',
+      evidence: 'modern',
+      evidence_verified: false,
+      match_type: 'none',
+      priority: 'medium',
+      verification_note: 'Rejected from Confirmed.',
+    },
+  ],
+  ambiguities: [
+    {
+      id: 'AMB-001',
+      statement: 'modern',
+      reason: 'Design style is undefined.',
+      evidence: 'modern',
+      evidence_verified: true,
+      question: 'What visual references should be used?',
+    },
+  ],
+  missing_decisions: [
+    {
+      id: 'MISS-001',
+      title: 'Payment Provider',
+      reason: 'No payment gateway specified.',
+      priority: 'high',
+      suggested_question: 'Which payment provider should be integrated?',
+    },
+  ],
+  contradictions: [
+    {
+      id: 'CON-001',
+      description: 'Conflicting page count.',
+      evidence_a: 'Five pages total.',
+      evidence_b: 'Must have eight pages.',
+      evidence_a_verified: true,
+      evidence_b_verified: true,
+      resolution_status: 'unresolved',
+      question: 'Should the site have five or eight pages?',
+    },
+  ],
+  deliverables: [
+    {
+      id: 'DEL-001',
+      title: 'E-Commerce Website',
+      description: 'Storefront web application',
+      evidence: 'e-commerce website',
+      evidence_verified: true,
+      completed: false,
+    },
+  ],
+  questions: [
+    {
+      id: 'Q-001',
+      question: 'Should the site have five or eight pages?',
+      reason: 'Conflicting page counts',
+      related_requirement: 'CON-001',
+      priority: 'high',
+    },
+    {
+      id: 'Q-002',
+      question: 'What visual references should be used?',
+      reason: 'Modern is subjective',
+      related_requirement: 'AMB-001',
+      priority: 'medium',
+    },
+  ],
+  brief: {
+    project_overview: 'NovaMart online store brief.',
+    project_objectives: ['Launch store'],
+    confirmed_scope: ['[REQ-001] User Login'],
+    functional_requirements: ['[REQ-001] User Login'],
+    non_functional_requirements: ['To be confirmed'],
+    deliverables: ['E-Commerce Website'],
+    technical_constraints: ['To be confirmed'],
+    timeline: 'To be confirmed',
+    responsibilities: ['To be confirmed'],
+    unresolved_decisions: ['[CON-001] Conflicting page count'],
+    acceptance_criteria: ['To be confirmed'],
+  },
+};
+
+describe('HomePage', () => {
+  it('renders introduction and Start Brief Generator link', () => {
+    render(
+      <MemoryRouter>
+        <HomePage activeAnalysis={null} />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('heading', { name: 'BriefReady AI' })).toBeInTheDocument();
+    const startLink = screen.getByRole('link', { name: /Start Brief Generator/i });
+    expect(startLink).toHaveAttribute('href', '/generate');
+  });
+});
+
+describe('InputWorkspace', () => {
+  it('loads example request and submits validated form', async () => {
+    const user = userEvent.setup();
+    const onAnalyze = vi.fn();
+    render(
+      <InputWorkspace
+        draft={{ projectName: '', clientName: '', rawRequest: '', outputLanguage: 'English' }}
+        onDraftChange={vi.fn()}
+        onAnalyze={onAnalyze}
+        isAnalyzing={false}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Vague E-Commerce Request/i }));
+    expect(screen.getByLabelText(/Project Name/i)).toHaveValue('NovaMart Storefront');
+
+    await user.click(screen.getByRole('button', { name: /Analyse Request/i }));
+    expect(onAnalyze).toHaveBeenCalledTimes(1);
+    expect(onAnalyze.mock.calls[0][0].project_name).toBe('NovaMart Storefront');
+  });
+
+  it('shows validation errors on empty submit', async () => {
+    const user = userEvent.setup();
+    const onAnalyze = vi.fn();
+    render(
+      <InputWorkspace
+        draft={{ projectName: '', clientName: '', rawRequest: '', outputLanguage: 'English' }}
+        onDraftChange={vi.fn()}
+        onAnalyze={onAnalyze}
+        isAnalyzing={false}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Analyse Request/i }));
+    expect(await screen.findByText(/Please enter a project name/i)).toBeInTheDocument();
+    expect(onAnalyze).not.toHaveBeenCalled();
+  });
+});
+
+describe('ResultsPage', () => {
+  it('renders all six analysis sections', () => {
+    render(
+      <MemoryRouter>
+        <ResultsPage
+          analysis={SAMPLE_ANALYSIS}
+          savedCount={1}
+          onUpdateAnalysis={vi.fn()}
+          onOpenHistory={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: /1\. Confirmed Requirements/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /2\. Unclear Requirements & Ambiguities/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /3\. Missing Decisions/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /4\. Contradictions/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /5\. Evidence Verification Engine/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /6\. Client Clarification Questions/i })).toBeInTheDocument();
+    expect(screen.getByText('UNRESOLVED')).toBeInTheDocument();
+  });
+});
+
+describe('EditBriefPage & DeliverablesChecklist', () => {
+  it('renders editable brief alongside deliverables checklist', () => {
+    render(
+      <MemoryRouter>
+        <EditBriefPage
+          analysis={SAMPLE_ANALYSIS}
+          savedCount={1}
+          onUpdateAnalysis={vi.fn()}
+          onOpenHistory={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Editable Project Brief')).toBeInTheDocument();
+    expect(screen.getByText('Deliverables Checklist')).toBeInTheDocument();
+  });
+
+  it('adds, completes, undoes, and deletes deliverables', async () => {
+    const user = userEvent.setup();
+    let items: DeliverableItem[] = [...SAMPLE_ANALYSIS.deliverables];
+    const handleChange = vi.fn((next: DeliverableItem[]) => {
+      items = next;
+      rerender(<DeliverablesChecklist deliverables={items} onChange={handleChange} />);
+    });
+
+    const { rerender } = render(
+      <DeliverablesChecklist deliverables={items} onChange={handleChange} />
+    );
+
+    await user.type(screen.getByPlaceholderText(/New deliverable title/i), 'Admin Panel');
+    await user.click(screen.getByRole('button', { name: /Add Item/i }));
+    expect(screen.getByText('Admin Panel')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Mark E-Commerce Website completed/i }));
+    expect(screen.getByText(/1 of 2 deliverables completed \(50%\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Undo completion for E-Commerce Website/i }));
+    expect(screen.getByText(/0 of 2 deliverables completed \(0%\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Delete Admin Panel/i }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /Delete Item/i }));
+    expect(screen.queryByText('Admin Panel')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectBriefEditor', () => {
+  it('allows inline editing, saving, and copying brief', async () => {
+    const user = userEvent.setup();
+    const writeSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    const onSaveBrief = vi.fn();
+
+    render(
+      <ProjectBriefEditor
+        projectName="NovaMart"
+        clientName="Nova Retail"
+        analyzedAt="2026-12-12T05:30:00Z"
+        brief={SAMPLE_ANALYSIS.brief}
+        deliverables={SAMPLE_ANALYSIS.deliverables}
+        questions={SAMPLE_ANALYSIS.questions}
+        onSaveBrief={onSaveBrief}
+        onResetBrief={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Edit Brief/i }));
+    const overviewBox = screen.getByDisplayValue('NovaMart online store brief.');
+    await user.clear(overviewBox);
+    await user.type(overviewBox, 'Updated verified NovaMart brief.');
+    await user.click(screen.getByRole('button', { name: /Save Changes/i }));
+
+    expect(onSaveBrief).toHaveBeenCalledWith(
+      expect.objectContaining({ project_overview: 'Updated verified NovaMart brief.' })
+    );
+
+    await user.click(screen.getByRole('button', { name: /Copy Brief/i }));
+    expect(writeSpy).toHaveBeenCalled();
+    expect(await screen.findByText(/Copied!/i)).toBeInTheDocument();
+  });
+});
+
+describe('ClarificationQuestions', () => {
+  it('filters by priority and copies questions', async () => {
+    const user = userEvent.setup();
+    const writeSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    render(<ClarificationQuestions questions={SAMPLE_ANALYSIS.questions} onChange={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: /high Priority/i }));
+    expect(screen.getByText(/Should the site have five or eight pages\?/i)).toBeInTheDocument();
+    expect(screen.queryByText(/What visual references/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Copy All/i }));
+    expect(writeSpy).toHaveBeenCalled();
+    expect(await screen.findByText(/Copied All Questions!/i)).toBeInTheDocument();
+  });
+});
+
+describe('ExportPage', () => {
+  it('renders copy and download options and copies complete brief', async () => {
+    const user = userEvent.setup();
+    const writeSpy = vi.spyOn(navigator.clipboard, 'writeText');
+
+    render(
+      <MemoryRouter>
+        <ExportPage analysis={SAMPLE_ANALYSIS} savedCount={1} onOpenHistory={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('button', { name: /Download Markdown/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download PDF/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Copy Complete Brief/i }));
+    expect(writeSpy).toHaveBeenCalled();
+    expect(await screen.findByText(/Copied!/i)).toBeInTheDocument();
+  });
+});
