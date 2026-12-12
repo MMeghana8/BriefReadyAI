@@ -39,7 +39,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch {
     throw new ApiError(
-      'Unable to reach the BriefReady AI backend server. Ensure the API server is running.',
+      `Unable to reach the BriefReady AI backend server (${API_BASE || 'local /api proxy'}). Ensure the backend is awake (/api/health) and uses https:// in production.`,
       0
     );
   }
