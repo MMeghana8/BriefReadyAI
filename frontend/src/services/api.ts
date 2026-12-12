@@ -15,7 +15,8 @@ import type {
   VerifyEvidenceResponse,
 } from '../types/analysis';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const RAW_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const API_BASE = RAW_BASE.replace(/\/api$/, '');
 
 export class ApiError extends Error {
   status: number;
@@ -45,6 +46,13 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let detail = `Request failed with status ${response.status}`;
+    if (response.status === 404 && !API_BASE && typeof window !== 'undefined') {
+      const host = window.location.hostname;
+      if (host !== 'localhost' && host !== '127.0.0.1') {
+        detail =
+          'Backend API URL is not configured for this deployed frontend (404). Set VITE_API_BASE_URL in Netlify Environment Variables to your Render URL and redeploy.';
+      }
+    }
     try {
       const errBody = await response.json();
       if (typeof errBody?.detail === 'string') {
