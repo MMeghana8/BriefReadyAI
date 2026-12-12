@@ -3,6 +3,8 @@
 > **From Vague Ideas to Verified Project Briefs.**  
 > *AI-powered Requirement Engineering and Project Scope Analysis Platform — CodeEncoders Hackathon (Round 2)*
 
+-Deployed Project link-------- https://briefreadyai1.netlify.app/
+
 ---
 
 ## 1. Project Overview
