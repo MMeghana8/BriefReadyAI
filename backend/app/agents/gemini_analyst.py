@@ -136,16 +136,20 @@ def _strip_json_fences(raw: str) -> str:
     return cleaned
 
 
+FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.6-flash"]
+
+
 class GeminiAnalyst:
     """Single-model structured LLM analyst powered by Google Gemini API."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
-    def _call_sync(self, prompt: str) -> str:
+    def _call_sync(self, prompt: str, model_name: Optional[str] = None) -> str:
+        target_model = model_name or self.settings.gemini_model
         client = genai.Client(api_key=self.settings.gemini_api_key)
         response = client.models.generate_content(
-            model=self.settings.gemini_model,
+            model=target_model,
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_INSTRUCTION,
@@ -181,11 +185,19 @@ class GeminiAnalyst:
 
         last_error: Optional[Exception] = None
         attempts = max(1, self.settings.gemini_max_retries + 1)
+        candidate_models = [self.settings.gemini_model] + [
+            m for m in FALLBACK_MODELS if m != self.settings.gemini_model
+        ]
 
         for attempt in range(1, attempts + 1):
+            model_for_attempt = candidate_models[min(attempt - 1, len(candidate_models) - 1)]
             try:
                 raw_text = await asyncio.wait_for(
-                    asyncio.to_thread(self._call_sync, prompt),
+                    asyncio.to_thread(
+                        self._call_sync,
+                        prompt,
+                        *([] if attempt == 1 else [model_for_attempt]),
+                    ),
                     timeout=self.settings.gemini_timeout_seconds,
                 )
                 cleaned = _strip_json_fences(raw_text)
