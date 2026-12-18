@@ -14,6 +14,8 @@ interface GeneratorPageProps {
   }) => void;
   isAnalyzing: boolean;
   errorMessage?: string | null;
+  onRetry?: () => void;
+  canRetry?: boolean;
   maxChars?: number;
   activeAnalysis: AnalyzeResponse | null;
 }
@@ -24,6 +26,8 @@ export function GeneratorPage({
   onAnalyze,
   isAnalyzing,
   errorMessage,
+  onRetry,
+  canRetry,
   maxChars,
   activeAnalysis,
 }: GeneratorPageProps) {
@@ -53,6 +57,8 @@ export function GeneratorPage({
         onAnalyze={onAnalyze}
         isAnalyzing={isAnalyzing}
         errorMessage={errorMessage}
+        onRetry={onRetry}
+        canRetry={canRetry}
         maxChars={maxChars}
       />
     </div>

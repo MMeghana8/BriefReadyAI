@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   CheckSquare,
   Download,
   FileCheck2,
@@ -7,6 +8,7 @@ import {
   Home,
   LayoutList,
   Menu,
+  MessageSquareMore,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -20,6 +22,7 @@ interface NavbarProps {
   health?: HealthResponse;
   savedCount: number;
   hasActiveAnalysis: boolean;
+  pendingClarificationsCount?: number;
   onOpenHistory: () => void;
 }
 
@@ -29,6 +32,7 @@ export function Navbar({
   health,
   savedCount,
   hasActiveAnalysis,
+  pendingClarificationsCount = 0,
   onOpenHistory,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -57,8 +61,15 @@ export function Navbar({
       icon: <LayoutList className="h-4 w-4 shrink-0" />,
       badge: hasActiveAnalysis ? 'Ready' : undefined,
     },
+    {
+      to: '/clarify',
+      label: 'Clarification Loop',
+      icon: <MessageSquareMore className="h-4 w-4 shrink-0" />,
+      badge: pendingClarificationsCount > 0 ? String(pendingClarificationsCount) : undefined,
+    },
     { to: '/edit', label: 'Edit Brief', icon: <CheckSquare className="h-4 w-4 shrink-0" /> },
     { to: '/export', label: 'Export', icon: <Download className="h-4 w-4 shrink-0" /> },
+    { to: '/reliability', label: 'Reliability & Eval', icon: <BarChart3 className="h-4 w-4 shrink-0" /> },
   ];
 
   const statusLabel = health

@@ -106,13 +106,16 @@ def build_project_brief(
         if r.status != RequirementStatus.CONFIRMED:
             unresolved.append(f"[{r.id} - {r.status.value.title()}] {r.title}: {r.description} ({TBC})")
     for a in ambiguities:
-        unresolved.append(f"[{a.id} - Ambiguity] \"{a.statement}\" — {a.reason} ({TBC})")
+        if not a.resolved:
+            unresolved.append(f"[{a.id} - Ambiguity] \"{a.statement}\" — {a.reason} ({TBC})")
     for m in missing_decisions:
-        unresolved.append(f"[{m.id} - Missing] {m.title} — {m.reason} ({TBC})")
+        if not m.resolved:
+            unresolved.append(f"[{m.id} - Missing] {m.title} — {m.reason} ({TBC})")
     for c in contradictions:
-        unresolved.append(
-            f"[{c.id} - Contradiction ({c.resolution_status.value})] {c.description} ({TBC})"
-        )
+        if c.resolution_status.value != "resolved":
+            unresolved.append(
+                f"[{c.id} - Contradiction ({c.resolution_status.value})] {c.description} ({TBC})"
+            )
     if not unresolved:
         unresolved = ["None identified."]
 
@@ -189,8 +192,10 @@ def synthesize_questions(
         )
         counter += 1
 
-    # Priority 1: Contradictions are always High priority
+    # Priority 1: Unresolved Contradictions are always High priority
     for con in contradictions:
+        if con.resolution_status.value == "resolved":
+            continue
         add_q(
             con.question,
             f"Resolves conflicting client statements: '{con.evidence_a}' vs '{con.evidence_b}'.",
@@ -202,8 +207,10 @@ def synthesize_questions(
     for q in existing_questions or []:
         add_q(q.question, q.reason, q.related_requirement, q.priority)
 
-    # Priority 3: Ambiguities
+    # Priority 3: Unresolved Ambiguities
     for amb in ambiguities:
+        if amb.resolved:
+            continue
         add_q(
             amb.question,
             amb.reason,
@@ -211,8 +218,10 @@ def synthesize_questions(
             PriorityLevel.MEDIUM,
         )
 
-    # Priority 4: Missing decisions
+    # Priority 4: Unresolved Missing decisions
     for miss in missing_decisions:
+        if miss.resolved:
+            continue
         add_q(
             miss.suggested_question,
             miss.reason,

@@ -56,6 +56,9 @@ See [docs/architecture.md](docs/architecture.md) for the full pipeline diagram.
 - Real Google Gemini structured JSON integration (`backend/app/agents/gemini_analyst.py`) with timeout handling, retry backoff, and strict Pydantic schema validation.
 - Deterministic Python Evidence Verification Engine (`backend/app/services/evidence_verifier.py`) rejecting unsupported confirmed requirements.
 - `Analysis Results` page (`/results`) showing all 6 analysis sections (`Confirmed Requirements`, `Unclear & Ambiguities`, `Missing Decisions`, `Contradictions`, `Evidence Verification Engine`, `Client Clarification Questions`).
+- **Round 3 — Clarification Loop (`/clarify` & `POST /api/clarify`):** Submit client follow-up replies against pending unclear, missing, and contradiction items; deterministically verify reply quotes; flag conflicts with earlier confirmed decisions without silently overwriting them; track before-and-after changes in a local change log; and regenerate the brief, deliverables checklist, and remaining questions.
+- **Round 3 — Reliable Multilingual Voice Input:** Language selector (`English`, `Hindi`, `Kannada`, `Telugu`), microphone start/stop, editable voice transcript box with retake/discard and manual typing fallback, and explicit error handling for unsupported browsers, denied permissions, unsupported languages, and unexpected stops.
+- **Round 3 — Evaluation & Reliability (`/reliability` & `GET /api/evaluation`):** 16-case manually labelled evaluation dataset (`backend/evaluation/dataset.json`), Python evaluation script (`backend/evaluation/evaluate.py`), hardened `422`/`429`/`502`/`503`/`504` failure handling preserving user input, and accessibility improvements.
 - Inline Requirement Card editing and deletion with confirmation dialogs.
 - `Edit Brief` page (`/edit`) pairing the editable 11-section Project Brief (`ProjectBriefEditor`) with the interactive `DeliverablesChecklist`.
 - `Export` page (`/export`) with clipboard copy (Brief, Checklist, Questions) and `.md` / `.pdf` downloads.
@@ -111,20 +114,27 @@ Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhos
 |---|---|---|
 | `VITE_API_BASE_URL` | Backend base URL in production (leave empty in dev to use Vite proxy) | `https://your-backend.onrender.com` |
 
-## 10. Testing
+## 10. Testing & Evaluation
 
-See [docs/testing-report.md](docs/testing-report.md) for executed test suites and verification results.
+See [docs/testing-report.md](docs/testing-report.md) and [docs/evaluation-report.md](docs/evaluation-report.md) for executed test suites and measured Round 3 evaluation metrics.
 
 ```bash
-# Backend tests (12/12 passing)
+# Backend tests (21/21 passing)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend tests (6/6 passing) and production build
+# Frontend tests (13/13 passing) and production build
 cd frontend
 npm test
 npm run build
+
+# Live 16-case evaluation script (requires GEMINI_API_KEY in backend/.env)
+cd backend
+.\.venv\Scripts\python.exe -m evaluation.evaluate
 ```
+
+### Browser Speech Recognition Limitations
+Voice input uses the browser's native **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`). Support for `English` (`en-IN`), `Hindi` (`hi-IN`), `Kannada` (`kn-IN`), and `Telugu` (`te-IN`) depends on the user's browser and operating system (Chrome/Edge provide the widest support; Firefox/Safari may be unavailable or limited). Manual text input and transcript editing are always available as fallbacks.
 
 ## 11. Deployment Instructions (Render + Vercel)
 

@@ -1,9 +1,13 @@
+import json
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
 from app.agents.gemini_analyst import (
     LLMConfigurationError,
+    LLMRateLimitError,
     LLMResponseError,
+    LLMTimeoutError,
     LLMUpstreamError,
 )
 from app.core.config import Settings, get_settings
@@ -11,6 +15,8 @@ from app.core.rate_limit import enforce_rate_limit
 from app.schemas.analysis import (
     AnalyzeRequest,
     AnalyzeResponse,
+    ClarifyRequest,
+    ClarifyResponse,
     ExportBriefRequest,
     GenerateBriefRequest,
     GenerateQuestionsRequest,
@@ -25,6 +31,7 @@ from app.schemas.analysis import (
 )
 from app.services.analyzer import AnalysisPipeline
 from app.services.brief_builder import build_project_brief, synthesize_questions
+from app.services.clarification import ClarificationPipeline
 from app.services.evidence_verifier import verify_evidence_batch
 from app.services.exporter import render_markdown, render_pdf, safe_filename
 
@@ -33,6 +40,12 @@ router = APIRouter(prefix="/api", tags=["BriefReady AI"])
 
 def get_pipeline(settings: Settings = Depends(get_settings)) -> AnalysisPipeline:
     return AnalysisPipeline(settings=settings)
+
+
+def get_clarification_pipeline(
+    settings: Settings = Depends(get_settings),
+) -> ClarificationPipeline:
+    return ClarificationPipeline(settings=settings)
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -65,6 +78,17 @@ async def public_config(settings: Settings = Depends(get_settings)) -> PublicCon
     )
 
 
+@router.get("/evaluation")
+async def get_evaluation_report() -> dict:
+    report_path = Path(__file__).resolve().parents[2] / "evaluation" / "latest_report.json"
+    if not report_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No evaluation report has been generated yet. Run evaluation.evaluate first.",
+        )
+    return json.loads(report_path.read_text(encoding="utf-8"))
+
+
 @router.post(
     "/analyze",
     response_model=AnalyzeResponse,
@@ -86,6 +110,61 @@ async def analyze_request(
     except LLMConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+    except LLMTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except LLMResponseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    except LLMUpstreamError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/clarify",
+    response_model=ClarifyResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
+async def clarify_request(
+    payload: ClarifyRequest,
+    settings: Settings = Depends(get_settings),
+    pipeline: ClarificationPipeline = Depends(get_clarification_pipeline),
+) -> ClarifyResponse:
+    if len(payload.client_reply) > settings.max_request_chars:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Client reply exceeds maximum length of {settings.max_request_chars} characters.",
+        )
+
+    try:
+        return await pipeline.run(payload)
+    except LLMConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+    except LLMTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail=str(exc),
         ) from exc
     except LLMResponseError as exc:

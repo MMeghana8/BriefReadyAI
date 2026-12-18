@@ -44,6 +44,8 @@ export interface AmbiguityItem {
   evidence: string;
   evidence_verified: boolean;
   question: string;
+  resolved?: boolean;
+  resolution_evidence?: string | null;
 }
 
 export interface MissingDecisionItem {
@@ -52,6 +54,8 @@ export interface MissingDecisionItem {
   reason: string;
   priority: PriorityLevel;
   suggested_question: string;
+  resolved?: boolean;
+  resolution_evidence?: string | null;
 }
 
 export interface ContradictionItem {
@@ -117,6 +121,28 @@ export interface IntakeMetadata {
   multilingual_notice?: string | null;
 }
 
+export type ReplyMatchOutcome =
+  | 'answered_completely'
+  | 'answered_partially'
+  | 'unanswered'
+  | 'conflict'
+  | 'new_requirement';
+
+export interface ChangeLogEntry {
+  id: string;
+  timestamp: string;
+  target_id: string;
+  target_type: string;
+  previous_title: string;
+  updated_title: string;
+  previous_status: string;
+  new_status: string;
+  match_outcome: ReplyMatchOutcome;
+  evidence: string;
+  evidence_verified: boolean;
+  note: string;
+}
+
 export interface AnalyzeResponse {
   analysis_id: string;
   project_name: string;
@@ -132,6 +158,79 @@ export interface AnalyzeResponse {
   deliverables: DeliverableItem[];
   questions: ClarificationQuestion[];
   brief: ProjectBrief;
+  change_log?: ChangeLogEntry[];
+  reply_history?: string[];
+}
+
+export interface ClarifyRequestPayload {
+  project_name: string;
+  client_name?: string | null;
+  original_text: string;
+  output_language: OutputLanguage;
+  client_reply: string;
+  requirements: RequirementItem[];
+  ambiguities: AmbiguityItem[];
+  missing_decisions: MissingDecisionItem[];
+  contradictions: ContradictionItem[];
+  deliverables: DeliverableItem[];
+  change_log: ChangeLogEntry[];
+  reply_history: string[];
+}
+
+export interface ClarifyResponse {
+  reply_text: string;
+  clarified_at: string;
+  model_used: string;
+  summary: AnalysisSummary;
+  requirements: RequirementItem[];
+  ambiguities: AmbiguityItem[];
+  missing_decisions: MissingDecisionItem[];
+  contradictions: ContradictionItem[];
+  deliverables: DeliverableItem[];
+  questions: ClarificationQuestion[];
+  brief: ProjectBrief;
+  new_changes: ChangeLogEntry[];
+  change_log: ChangeLogEntry[];
+  reply_history: string[];
+}
+
+export interface EvaluationMetricsSummary {
+  precision: number;
+  recall: number;
+  f1: number;
+  tp: number;
+  fp: number;
+  fn: number;
+}
+
+export interface EvaluationReport {
+  generated_at: string;
+  mode: string;
+  model_used: string;
+  dataset_size: number;
+  successful_runs: number;
+  failed_runs: number;
+  unsupported_quote_rejection_rate: number;
+  unsupported_quotes_tested: number;
+  unsupported_quotes_rejected: number;
+  metrics: {
+    confirmed: EvaluationMetricsSummary;
+    unclear: EvaluationMetricsSummary;
+    missing: EvaluationMetricsSummary;
+    contradictions: EvaluationMetricsSummary;
+  };
+  per_case: Array<{
+    id: string;
+    title: string;
+    category: string;
+    language: string;
+    status: string;
+    confirmed_f1: number;
+    unclear_f1: number;
+    missing_f1: number;
+    contradiction_f1: number;
+    error?: string | null;
+  }>;
 }
 
 export interface HealthResponse {

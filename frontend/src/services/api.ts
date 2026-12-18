@@ -3,8 +3,11 @@ import type {
   AnalyzeRequestPayload,
   AnalyzeResponse,
   ClarificationQuestion,
+  ClarifyRequestPayload,
+  ClarifyResponse,
   ContradictionItem,
   DeliverableItem,
+  EvaluationReport,
   EvidenceCheckInput,
   HealthResponse,
   MissingDecisionItem,
@@ -18,13 +21,74 @@ import type {
 const RAW_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 const API_BASE = RAW_BASE.replace(/\/api$/, '');
 
+export type ApiErrorCategory =
+  | 'network'
+  | 'timeout'
+  | 'rate_limit'
+  | 'validation'
+  | 'configuration'
+  | 'upstream'
+  | 'unknown';
+
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  category: ApiErrorCategory;
+  retryable: boolean;
+
+  constructor(
+    message: string,
+    status: number,
+    category: ApiErrorCategory = 'unknown',
+    retryable = false
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.category = category;
+    this.retryable = retryable;
   }
+}
+
+function classifyHttpError(
+  status: number,
+  detail: string
+): { category: ApiErrorCategory; message: string; retryable: boolean } {
+  const lower = detail.toLowerCase();
+  if (status === 422 || status === 400) {
+    return { category: 'validation', message: detail, retryable: false };
+  }
+  if (status === 429) {
+    return {
+      category: 'rate_limit',
+      message: detail || 'Too many requests. Please wait a few seconds before trying again.',
+      retryable: true,
+    };
+  }
+  if (status === 504) {
+    return {
+      category: 'timeout',
+      message: detail || 'The AI request timed out. Your input is preserved — please retry.',
+      retryable: true,
+    };
+  }
+  if (status === 502) {
+    return {
+      category: 'upstream',
+      message: detail || 'AI model returned an invalid structure. Please retry.',
+      retryable: true,
+    };
+  }
+  if (status === 503 && lower.includes('gemini_api_key')) {
+    return { category: 'configuration', message: detail, retryable: false };
+  }
+  if (status === 503) {
+    return {
+      category: 'upstream',
+      message: detail || 'AI service is temporarily busy. Your input is preserved — please retry.',
+      retryable: true,
+    };
+  }
+  return { category: 'unknown', message: detail, retryable: status >= 500 };
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -39,8 +103,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch {
     throw new ApiError(
-      `Unable to reach the BriefReady AI backend server (${API_BASE || 'local /api proxy'}). Ensure the backend is awake (/api/health) and uses https:// in production.`,
-      0
+      `Unable to reach the BriefReady AI backend server (${API_BASE || 'local /api proxy'}). Ensure the backend is running and your connection is active. Your input has been preserved.`,
+      0,
+      'network',
+      true
     );
   }
 
@@ -50,7 +116,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       const host = window.location.hostname;
       if (host !== 'localhost' && host !== '127.0.0.1') {
         detail =
-          'Backend API URL is not configured for this deployed frontend (404). Set VITE_API_BASE_URL in Netlify Environment Variables to your Render URL and redeploy.';
+          'Backend API URL is not configured for this deployed frontend (404). Set VITE_API_BASE_URL and redeploy.';
       }
     }
     try {
@@ -63,7 +129,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep default detail message
     }
-    throw new ApiError(detail, response.status);
+    const classified = classifyHttpError(response.status, detail);
+    throw new ApiError(classified.message, response.status, classified.category, classified.retryable);
   }
 
   return (await response.json()) as T;
@@ -72,9 +139,16 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getHealth: () => requestJson<HealthResponse>('/api/health'),
   getConfig: () => requestJson<PublicConfigResponse>('/api/config'),
+  getEvaluationReport: () => requestJson<EvaluationReport>('/api/evaluation'),
 
   analyzeRequest: (payload: AnalyzeRequestPayload) =>
     requestJson<AnalyzeResponse>('/api/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  clarifyRequest: (payload: ClarifyRequestPayload) =>
+    requestJson<ClarifyResponse>('/api/clarify', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -139,7 +213,7 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
-      throw new ApiError(`PDF export failed (${response.status}).`, response.status);
+      throw new ApiError(`PDF export failed (${response.status}).`, response.status, 'unknown', true);
     }
     const disposition = response.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="([^"]+)"/);

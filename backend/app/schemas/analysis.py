@@ -91,6 +91,8 @@ class AmbiguityItem(BaseModel):
     evidence: str = ""
     evidence_verified: bool = False
     question: str
+    resolved: bool = False
+    resolution_evidence: Optional[str] = None
 
 
 class MissingDecisionItem(BaseModel):
@@ -99,6 +101,8 @@ class MissingDecisionItem(BaseModel):
     reason: str
     priority: PriorityLevel = PriorityLevel.MEDIUM
     suggested_question: str
+    resolved: bool = False
+    resolution_evidence: Optional[str] = None
 
 
 class ContradictionItem(BaseModel):
@@ -164,6 +168,29 @@ class IntakeMetadata(BaseModel):
     multilingual_notice: Optional[str] = None
 
 
+class ReplyMatchOutcome(str, Enum):
+    ANSWERED_COMPLETELY = "answered_completely"
+    ANSWERED_PARTIALLY = "answered_partially"
+    UNANSWERED = "unanswered"
+    CONFLICT = "conflict"
+    NEW_REQUIREMENT = "new_requirement"
+
+
+class ChangeLogEntry(BaseModel):
+    id: str
+    timestamp: str
+    target_id: str
+    target_type: str
+    previous_title: str
+    updated_title: str
+    previous_status: str
+    new_status: str
+    match_outcome: ReplyMatchOutcome
+    evidence: str = ""
+    evidence_verified: bool = False
+    note: str = ""
+
+
 class AnalyzeResponse(BaseModel):
     analysis_id: str
     project_name: str
@@ -179,6 +206,49 @@ class AnalyzeResponse(BaseModel):
     deliverables: List[DeliverableItem]
     questions: List[ClarificationQuestion]
     brief: ProjectBrief
+    change_log: List[ChangeLogEntry] = Field(default_factory=list)
+    reply_history: List[str] = Field(default_factory=list)
+
+
+class ClarifyRequest(BaseModel):
+    project_name: str = Field(..., min_length=1, max_length=150)
+    client_name: Optional[str] = Field(default=None, max_length=150)
+    original_text: str = Field(..., min_length=1, max_length=25000)
+    output_language: OutputLanguage = Field(default=OutputLanguage.ENGLISH)
+    client_reply: str = Field(..., min_length=1, max_length=25000)
+    requirements: List[RequirementItem] = Field(default_factory=list)
+    ambiguities: List[AmbiguityItem] = Field(default_factory=list)
+    missing_decisions: List[MissingDecisionItem] = Field(default_factory=list)
+    contradictions: List[ContradictionItem] = Field(default_factory=list)
+    deliverables: List[DeliverableItem] = Field(default_factory=list)
+    change_log: List[ChangeLogEntry] = Field(default_factory=list)
+    reply_history: List[str] = Field(default_factory=list)
+
+    @field_validator("client_reply")
+    @classmethod
+    def validate_client_reply(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Client reply cannot be empty.")
+        if len(v.strip()) < 3:
+            raise ValueError("Client reply is too short to analyse.")
+        return v
+
+
+class ClarifyResponse(BaseModel):
+    reply_text: str
+    clarified_at: str
+    model_used: str
+    summary: AnalysisSummary
+    requirements: List[RequirementItem]
+    ambiguities: List[AmbiguityItem]
+    missing_decisions: List[MissingDecisionItem]
+    contradictions: List[ContradictionItem]
+    deliverables: List[DeliverableItem]
+    questions: List[ClarificationQuestion]
+    brief: ProjectBrief
+    new_changes: List[ChangeLogEntry]
+    change_log: List[ChangeLogEntry]
+    reply_history: List[str]
 
 
 class EvidenceCheckInput(BaseModel):

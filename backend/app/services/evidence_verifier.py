@@ -245,8 +245,10 @@ def compute_summary(
         confirmed_count=confirmed,
         unclear_count=unclear,
         missing_count=missing,
-        ambiguity_count=len(ambiguities),
-        contradiction_count=len(contradictions),
+        ambiguity_count=sum(1 for a in ambiguities if not a.resolved),
+        contradiction_count=sum(
+            1 for c in contradictions if c.resolution_status.value != "resolved"
+        ),
         verified_evidence_count=verified_ev,
         unverified_evidence_count=unverified_ev,
     )

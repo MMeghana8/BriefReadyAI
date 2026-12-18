@@ -1,0 +1,239 @@
+{
+  "generated_at": "2026-12-18T06:42:41.185920+00:00",
+  "mode": "live_gemini",
+  "model_used": "gemini-3.5-flash-lite",
+  "dataset_size": 16,
+  "successful_runs": 16,
+  "failed_runs": 0,
+  "unsupported_quote_rejection_rate": 1.0,
+  "unsupported_quotes_tested": 5,
+  "unsupported_quotes_rejected": 5,
+  "metrics": {
+    "confirmed": {
+      "precision": 0.8226,
+      "recall": 0.9273,
+      "f1": 0.8718,
+      "tp": 51,
+      "fp": 11,
+      "fn": 4
+    },
+    "unclear": {
+      "precision": 0.5556,
+      "recall": 0.7692,
+      "f1": 0.6452,
+      "tp": 20,
+      "fp": 16,
+      "fn": 6
+    },
+    "missing": {
+      "precision": 0.3415,
+      "recall": 0.4828,
+      "f1": 0.4,
+      "tp": 14,
+      "fp": 27,
+      "fn": 15
+    },
+    "contradictions": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    }
+  },
+  "per_case": [
+    {
+      "id": "EVAL-01",
+      "title": "Clear B2B SaaS Invoicing Portal",
+      "category": "clear",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.4,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-02",
+      "title": "Vague E-Commerce Request",
+      "category": "vague",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 0.6667,
+      "missing_f1": 0.4,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-03",
+      "title": "Missing Deadline & Deployment",
+      "category": "missing",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.75,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.6667,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-04",
+      "title": "Contradictory Page Count & Timeline",
+      "category": "contradictory",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.8,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.0,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-05",
+      "title": "Contradictory Offline vs Cloud OAuth",
+      "category": "contradictory",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.4,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.6667,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-06",
+      "title": "Short Portfolio Request",
+      "category": "short",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.3333,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-07",
+      "title": "Complex Clinic Management Platform",
+      "category": "complex",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 0.6667,
+      "missing_f1": 0.8,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-08",
+      "title": "Multilingual Hindi Doctor Booking",
+      "category": "multilingual",
+      "language": "Hindi",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 0.5,
+      "missing_f1": 0.0,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-09",
+      "title": "Multilingual Kannada Grocery App",
+      "category": "multilingual",
+      "language": "Kannada",
+      "status": "ok",
+      "confirmed_f1": 0.75,
+      "unclear_f1": 0.5714,
+      "missing_f1": 0.0,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-10",
+      "title": "Multilingual Telugu Fee Portal",
+      "category": "multilingual",
+      "language": "Telugu",
+      "status": "ok",
+      "confirmed_f1": 0.75,
+      "unclear_f1": 0.5714,
+      "missing_f1": 0.0,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-11",
+      "title": "Unicode & Punctuation Payment Portal",
+      "category": "clear",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.5,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-12",
+      "title": "Vague Fitness Mobile App",
+      "category": "vague",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.6667,
+      "unclear_f1": 0.6667,
+      "missing_f1": 0.4,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-13",
+      "title": "Restaurant QR Ordering & POS",
+      "category": "complex",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.5,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-14",
+      "title": "Contradictory Static vs Dynamic AI Scope",
+      "category": "contradictory",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.4,
+      "unclear_f1": 0.0,
+      "missing_f1": 0.0,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-15",
+      "title": "Freelancer Marketplace MVP",
+      "category": "complex",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 0.8889,
+      "unclear_f1": 0.6667,
+      "missing_f1": 0.8,
+      "contradiction_f1": 1.0,
+      "error": null
+    },
+    {
+      "id": "EVAL-16",
+      "title": "Short Event RSVP Tool",
+      "category": "short",
+      "language": "English",
+      "status": "ok",
+      "confirmed_f1": 1.0,
+      "unclear_f1": 1.0,
+      "missing_f1": 0.3333,
+      "contradiction_f1": 1.0,
+      "error": null
+    }
+  ]
+}

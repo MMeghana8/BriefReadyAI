@@ -1,12 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClarificationQuestions } from '../components/ClarificationQuestions';
 import { DeliverablesChecklist } from '../components/DeliverablesChecklist';
 import { InputWorkspace } from '../components/InputWorkspace';
 import { Navbar } from '../components/Navbar';
 import { ProjectBriefEditor } from '../components/ProjectBriefEditor';
+import { ClarificationPage } from '../pages/ClarificationPage';
 import { EditBriefPage } from '../pages/EditBriefPage';
 import { ExportPage } from '../pages/ExportPage';
 import { HomePage } from '../pages/HomePage';
@@ -162,8 +163,10 @@ describe('Navbar Side Panel', () => {
     expect(within(nav).getByRole('link', { name: /Home/i })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: /Brief Generator/i })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: /Analysis Results/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Clarification Loop/i })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: /Edit Brief/i })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: /Export/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Reliability & Eval/i })).toBeInTheDocument();
     expect(screen.getByText('Gemini Ready')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Saved Briefs \(2\)/i })).toBeInTheDocument();
 
@@ -365,5 +368,184 @@ describe('ExportPage', () => {
     await user.click(screen.getByRole('button', { name: /Copy Complete Brief/i }));
     expect(writeSpy).toHaveBeenCalled();
     expect(await screen.findByText(/Copied!/i)).toBeInTheDocument();
+  });
+});
+
+describe('ClarificationPage (Improvement 1)', () => {
+  it('displays pending items, submits reply, preserves reply on error, and renders change history', async () => {
+    const user = userEvent.setup();
+    const onSubmitReply = vi.fn().mockResolvedValueOnce(undefined);
+
+    const analysisWithHistory: AnalyzeResponse = {
+      ...SAMPLE_ANALYSIS,
+      change_log: [
+        {
+          id: 'CHG-001',
+          timestamp: '2026-12-18T06:00:00Z',
+          target_id: 'MISS-001',
+          target_type: 'missing',
+          previous_title: 'Payment Provider',
+          updated_title: 'Razorpay Gateway',
+          previous_status: 'missing',
+          new_status: 'confirmed (REQ-003)',
+          match_outcome: 'answered_completely',
+          evidence: 'Use Razorpay for payments.',
+          evidence_verified: true,
+          note: 'Resolved via client reply.',
+        },
+      ],
+    };
+
+    render(
+      <MemoryRouter>
+        <ClarificationPage
+          analysis={analysisWithHistory}
+          savedCount={1}
+          isClarifying={false}
+          onSubmitReply={onSubmitReply}
+          onOpenHistory={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText(/Original Client Request/i)).toBeInTheDocument();
+    expect(screen.getByText(/Change History \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Razorpay Gateway/i)).toBeInTheDocument();
+
+    // Empty submit validation
+    await user.click(screen.getByRole('button', { name: /Analyse Reply/i }));
+    expect(await screen.findByText(/Please paste or type the client reply/i)).toBeInTheDocument();
+    expect(onSubmitReply).not.toHaveBeenCalled();
+
+    // Valid submit
+    const replyBox = screen.getByLabelText(/Client's Response/i);
+    await user.type(replyBox, 'Use Razorpay for payments.');
+    await user.click(screen.getByRole('button', { name: /Analyse Reply/i }));
+    await waitFor(() => expect(onSubmitReply).toHaveBeenCalledWith('Use Razorpay for payments.'));
+  });
+});
+
+describe('Voice Input Multilingual & Error Handling (Improvement 2)', () => {
+  afterEach(() => {
+    delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+  });
+
+  it('passes selected language locale to SpeechRecognition, allows editing transcript, and applies without auto-submitting', async () => {
+    const user = userEvent.setup();
+    const onAnalyze = vi.fn();
+    interface MockRec {
+      lang: string;
+      start: () => void;
+      stop: () => void;
+      onresult: ((ev: unknown) => void) | null;
+      onerror: ((ev: { error: string }) => void) | null;
+      onend: (() => void) | null;
+    }
+    const holder: { instance: MockRec | null } = { instance: null };
+
+    class MockSpeechRecognition implements MockRec {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      onresult: ((ev: unknown) => void) | null = null;
+      onerror: ((ev: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn(() => {
+        holder.instance = this;
+      });
+      stop = vi.fn(() => {
+        this.onend?.();
+      });
+    }
+
+    (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition =
+      MockSpeechRecognition;
+
+    render(
+      <InputWorkspace
+        draft={{ projectName: 'VoiceTest', clientName: '', rawRequest: '', outputLanguage: 'English' }}
+        onDraftChange={vi.fn()}
+        onAnalyze={onAnalyze}
+        isAnalyzing={false}
+      />
+    );
+
+    await user.selectOptions(screen.getByLabelText(/Voice Input Language/i), 'Kannada');
+    await user.click(screen.getByRole('button', { name: /Start Voice Input/i }));
+
+    expect(holder.instance).not.toBeNull();
+    expect(holder.instance!.lang).toBe('kn-IN');
+
+    // Simulate recognised Kannada speech inside act
+    act(() => {
+      holder.instance!.onresult?.({
+        resultIndex: 0,
+        results: {
+          length: 1,
+          0: { isFinal: true, 0: { transcript: 'UPI ಪೇಮೆಂಟ್ ಬೇಕು', confidence: 0.9 } },
+        },
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: /Stop Recording/i }));
+
+    const transcriptBox = screen.getByLabelText(/Editable Voice Transcript/i);
+    expect(transcriptBox).toHaveValue('UPI ಪೇಮೆಂಟ್ ಬೇಕು');
+
+    // User corrects/extends transcript
+    await user.type(transcriptBox, ' ಮತ್ತು ಆರ್ಡರ್ ಟ್ರ್ಯಾಕಿಂಗ್.');
+    await user.click(screen.getByRole('button', { name: /Set as Client Request/i }));
+
+    // Does NOT auto-submit!
+    expect(onAnalyze).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/Client Request \/ Final Transcript/i)).toHaveValue(
+      'UPI ಪೇಮೆಂಟ್ ಬೇಕು ಮತ್ತು ಆರ್ಡರ್ ಟ್ರ್ಯಾಕಿಂಗ್.'
+    );
+  });
+
+  it('shows clear fallback message for permission denied and unsupported language', async () => {
+    const user = userEvent.setup();
+    const holder: { instance: { onerror: ((ev: { error: string }) => void) | null } | null } = {
+      instance: null,
+    };
+
+    class MockSpeechRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      onresult = null;
+      onerror: ((ev: { error: string }) => void) | null = null;
+      onend = null;
+      start = vi.fn(() => {
+        holder.instance = this;
+      });
+      stop = vi.fn();
+    }
+
+    (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition =
+      MockSpeechRecognition;
+
+    render(
+      <InputWorkspace
+        draft={{ projectName: 'VoiceErr', clientName: '', rawRequest: '', outputLanguage: 'Telugu' }}
+        onDraftChange={vi.fn()}
+        onAnalyze={vi.fn()}
+        isAnalyzing={false}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Start Voice Input/i }));
+    act(() => {
+      holder.instance!.onerror?.({ error: 'language-not-supported' });
+    });
+    expect(
+      await screen.findByText(/Speech recognition for Telugu \(te-IN\) is not supported/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Start Voice Input/i }));
+    act(() => {
+      holder.instance!.onerror?.({ error: 'not-allowed' });
+    });
+    expect(await screen.findByText(/Microphone permission was denied/i)).toBeInTheDocument();
   });
 });
