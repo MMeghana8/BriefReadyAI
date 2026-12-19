@@ -163,3 +163,48 @@ def test_reset_admin_password_rotates_hash_and_revokes_old_sessions(anon_client)
         ).status_code
         == 200
     )
+
+
+def test_bearer_token_cross_site_https_cookie_and_ephemeral_db_fallback(anon_client):
+    login_resp = anon_client.post(
+        "/api/auth/login",
+        json={"email": "admin@briefready.ai", "password": "BriefReady@Admin2026"},
+        headers={"X-Forwarded-Proto": "https"},
+    )
+    assert login_resp.status_code == 200
+    body = login_resp.json()
+    token = body.get("access_token")
+    assert token
+
+    # Verify cross-site HTTPS cookie attributes even when app_env is not "production"
+    set_cookie = login_resp.headers.get("set-cookie", "").lower()
+    assert "samesite=none" in set_cookie
+    assert "secure" in set_cookie
+
+    # Simulate a browser blocking third-party cookies (clear cookies, use Bearer header only)
+    anon_client.cookies.clear()
+    bearer_headers = {"Authorization": f"Bearer {token}"}
+
+    assert anon_client.get("/api/auth/me", headers=bearer_headers).status_code == 200
+    assert (
+        anon_client.post(
+            "/api/verify-evidence",
+            json={
+                "original_text": "Build user login.",
+                "items": [{"id": "REQ-1", "evidence": "user login", "status": "confirmed"}],
+            },
+            headers=bearer_headers,
+        ).status_code
+        == 200
+    )
+
+    # Simulate ephemeral container restart wiping sessions table while keeping seeded user
+    store = get_auth_store(get_settings())
+    with sqlite3.connect(str(store.db_path)) as conn:
+        conn.execute("DELETE FROM sessions")
+        conn.commit()
+    assert anon_client.get("/api/auth/me", headers=bearer_headers).status_code == 200
+
+    # Logout via Bearer revokes the token even after sessions row was previously absent
+    assert anon_client.post("/api/auth/logout", headers=bearer_headers).status_code == 200
+    assert anon_client.get("/api/auth/me", headers=bearer_headers).status_code == 401

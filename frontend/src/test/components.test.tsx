@@ -708,4 +708,64 @@ describe('Admin Access Authentication & Protected Routing', () => {
     await user.click(screen.getAllByRole('button', { name: /Log Out/i })[0]);
     expect(await screen.findByText('Welcome back to BriefReady AI')).toBeInTheDocument();
   });
+
+  it('redirects to /login with notice when a protected API request returns 401', async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(api, 'getHealth').mockResolvedValue({
+      status: 'ok',
+      version: '2.0.0',
+      environment: 'test',
+      llm_provider: 'Google Gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      llm_configured: true,
+    });
+    vi.spyOn(api, 'getConfig').mockResolvedValue({
+      app_name: 'BriefReady AI',
+      version: '2.0.0',
+      supported_languages: ['English', 'Hindi', 'Kannada', 'Telugu'],
+      max_request_chars: 25000,
+      min_request_chars: 5,
+      llm_provider: 'Google Gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      llm_configured: true,
+      pdf_export_enabled: true,
+      voice_input_supported_note: 'Supported',
+    });
+    vi.spyOn(api, 'getSession').mockResolvedValue({
+      authenticated: true,
+      user: {
+        email: ADMIN_DEMO_EMAIL,
+        display_name: 'Admin Account',
+        role: 'admin',
+      },
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ detail: 'Session expired or authentication required. Please log in.' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/generate']}>
+          <AppShell />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Brief Generator' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Vague E-Commerce Request/i }));
+    await user.click(screen.getByRole('button', { name: /Analyse Request/i }));
+
+    expect(await screen.findByText(/Your session has expired\. Please log in again\./i)).toBeInTheDocument();
+    expect(screen.getByText('Welcome back to BriefReady AI')).toBeInTheDocument();
+    fetchSpy.mockRestore();
+  });
 });

@@ -33,6 +33,7 @@ class LoginResponse(BaseModel):
     user: AuthUser
     expires_at: str
     message: str
+    access_token: Optional[str] = None
 
 
 class SessionStatusResponse(BaseModel):

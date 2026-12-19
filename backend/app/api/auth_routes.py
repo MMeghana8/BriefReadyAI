@@ -61,6 +61,15 @@ def require_authenticated_user(
     return user
 
 
+def _is_https_request(request: Request, settings: Settings) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return (
+        settings.app_env == "production"
+        or request.url.scheme == "https"
+        or forwarded_proto == "https"
+    )
+
+
 @router.post(
     "/login",
     response_model=LoginResponse,
@@ -68,6 +77,7 @@ def require_authenticated_user(
 )
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     store: AuthStore = Depends(get_store),
@@ -80,13 +90,13 @@ async def login(
         )
 
     token, expires_at = store.create_session(user, ttl_hours=settings.auth_session_ttl_hours)
-    is_prod = settings.app_env == "production"
+    is_https = _is_https_request(request, settings)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=is_prod,
-        samesite="none" if is_prod else "lax",
+        secure=is_https,
+        samesite="none" if is_https else "lax",
         max_age=settings.auth_session_ttl_hours * 3600,
         path="/",
     )
@@ -95,6 +105,7 @@ async def login(
         user=user,
         expires_at=expires_at,
         message="Signed in successfully.",
+        access_token=token,
     )
 
 
@@ -107,12 +118,12 @@ async def logout(
 ) -> LogoutResponse:
     token = _extract_session_token(request)
     store.revoke_session(token)
-    is_prod = settings.app_env == "production"
+    is_https = _is_https_request(request, settings)
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
-        secure=is_prod,
-        samesite="none" if is_prod else "lax",
+        secure=is_https,
+        samesite="none" if is_https else "lax",
     )
     return LogoutResponse(authenticated=False, message="Signed out successfully.")
 

@@ -1,12 +1,14 @@
 import argparse
+import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import json
 from pathlib import Path
 import secrets
 import sqlite3
 from threading import Lock
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from app.core.config import Settings, get_settings
 from app.schemas.auth import AuthUser
@@ -169,26 +171,38 @@ class AuthStore:
             role=row["role"],
         )
 
-    def _sign_session_id(self, session_id: str) -> str:
+    def _sign_payload(self, payload: Dict[str, Any]) -> str:
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
         sig = hmac.new(
             self.signing_secret.encode("utf-8"),
-            session_id.encode("utf-8"),
+            encoded.encode("ascii"),
             hashlib.sha256,
         ).hexdigest()
-        return f"{session_id}.{sig}"
+        return f"{encoded}.{sig}"
 
-    def _unsign_session_token(self, token: str) -> Optional[str]:
+    def _unsign_token(self, token: str) -> Optional[Dict[str, Any]]:
         if not token or "." not in token:
             return None
-        session_id, sig = token.rsplit(".", 1)
+        encoded, sig = token.rsplit(".", 1)
         expected = hmac.new(
             self.signing_secret.encode("utf-8"),
-            session_id.encode("utf-8"),
+            encoded.encode("ascii"),
             hashlib.sha256,
         ).hexdigest()
         if not hmac.compare_digest(sig, expected):
             return None
-        return session_id
+
+        # Support stateless signed JSON payloads while remaining safe on malformed input
+        padded = encoded + "=" * (-len(encoded) % 4)
+        try:
+            decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            data = json.loads(decoded)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict) or not data.get("sid"):
+            return None
+        return data
 
     def create_session(self, user: AuthUser, ttl_hours: int) -> Tuple[str, str]:
         session_id = secrets.token_urlsafe(32)
@@ -205,13 +219,36 @@ class AuthStore:
             )
             conn.commit()
 
-        return self._sign_session_id(session_id), expires_at
+        token = self._sign_payload(
+            {
+                "sid": session_id,
+                "email": user.email,
+                "name": user.display_name,
+                "role": user.role,
+                "exp": expires_at,
+            }
+        )
+        return token, expires_at
 
     def validate_session(self, token: Optional[str]) -> Optional[Tuple[AuthUser, str]]:
         if not token:
             return None
-        session_id = self._unsign_session_token(token)
-        if not session_id:
+        payload = self._unsign_token(token)
+        if not payload:
+            return None
+
+        session_id = str(payload.get("sid", ""))
+        token_email = str(payload.get("email", "")).strip().lower()
+        token_exp = str(payload.get("exp", ""))
+        if not session_id or not token_email or not token_exp:
+            return None
+
+        try:
+            token_exp_dt = datetime.fromisoformat(token_exp)
+        except ValueError:
+            return None
+        now = datetime.now(timezone.utc)
+        if token_exp_dt <= now:
             return None
 
         with self._lock, self._connect() as conn:
@@ -226,35 +263,63 @@ class AuthStore:
                 (session_id,),
             ).fetchone()
 
-        if row is None or row["revoked"]:
-            return None
+            if row is not None:
+                if row["revoked"]:
+                    return None
+                try:
+                    db_exp_dt = datetime.fromisoformat(row["expires_at"])
+                except ValueError:
+                    return None
+                if db_exp_dt <= now:
+                    return None
+                user = AuthUser(
+                    email=row["email"],
+                    display_name=row["display_name"],
+                    role=row["role"],
+                )
+                return user, row["expires_at"]
 
-        try:
-            expires_dt = datetime.fromisoformat(row["expires_at"])
-        except ValueError:
-            return None
+            # Ephemeral-disk fallback (e.g. Render restart): accept valid HMAC-signed
+            # non-expired token as long as the user still exists in the seeded store.
+            user_row = conn.execute(
+                "SELECT email, display_name, role FROM users WHERE email = ?",
+                (token_email,),
+            ).fetchone()
+            if user_row is None:
+                return None
 
-        if expires_dt <= datetime.now(timezone.utc):
-            return None
-
-        user = AuthUser(
-            email=row["email"],
-            display_name=row["display_name"],
-            role=row["role"],
-        )
-        return user, row["expires_at"]
+            return (
+                AuthUser(
+                    email=user_row["email"],
+                    display_name=user_row["display_name"],
+                    role=user_row["role"],
+                ),
+                token_exp,
+            )
 
     def revoke_session(self, token: Optional[str]) -> None:
         if not token:
             return
-        session_id = self._unsign_session_token(token)
-        if not session_id:
+        payload = self._unsign_token(token)
+        if not payload:
             return
+        session_id = str(payload.get("sid", ""))
+        user_email = str(payload.get("email", "")).strip().lower()
+        expires_at = str(payload.get("exp", ""))
+        now = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as conn:
-            conn.execute(
+            cur = conn.execute(
                 "UPDATE sessions SET revoked = 1 WHERE session_id = ?",
                 (session_id,),
             )
+            if cur.rowcount == 0 and user_email:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO sessions (session_id, user_email, expires_at, revoked, created_at)
+                    VALUES (?, ?, ?, 1, ?)
+                    """,
+                    (session_id, user_email, expires_at or now, now),
+                )
             conn.commit()
 
 

@@ -9,6 +9,7 @@ export interface LoginResponse {
   user: AuthUser;
   expires_at: string;
   message: string;
+  access_token?: string;
 }
 
 export interface SessionStatusResponse {

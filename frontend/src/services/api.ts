@@ -23,6 +23,29 @@ import type {
 
 const RAW_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 const API_BASE = RAW_BASE.replace(/\/api$/, '');
+const AUTH_TOKEN_KEY = 'briefready_auth_token';
+let memoryAuthToken: string | null = null;
+
+function getAuthToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(AUTH_TOKEN_KEY) || memoryAuthToken;
+  } catch {
+    return memoryAuthToken;
+  }
+}
+
+function setAuthToken(token: string | null): void {
+  memoryAuthToken = token;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsers
+  }
+}
 
 export type ApiErrorCategory =
   | 'network'
@@ -115,6 +138,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const trigger401 = options?.triggerUnauthorizedOn401 ?? true;
   let response: Response;
+  const authToken = getAuthToken();
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
@@ -122,6 +146,7 @@ async function requestJson<T>(
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'BriefReady-UI',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         ...(init?.headers || {}),
       },
     });
@@ -153,8 +178,11 @@ async function requestJson<T>(
     } catch {
       // Keep default detail message
     }
-    if (response.status === 401 && trigger401 && unauthorizedHandler) {
-      unauthorizedHandler();
+    if (response.status === 401 && trigger401) {
+      setAuthToken(null);
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
     }
     const classified = classifyHttpError(response.status, detail);
     throw new ApiError(classified.message, response.status, classified.category, classified.retryable);
@@ -193,15 +221,21 @@ export const api = {
         true
       );
     }
+    setAuthToken(res.access_token || null);
     return res;
   },
 
-  logout: () =>
-    requestJson<LogoutResponse>(
-      '/api/auth/logout',
-      { method: 'POST' },
-      { triggerUnauthorizedOn401: false }
-    ),
+  logout: async () => {
+    try {
+      return await requestJson<LogoutResponse>(
+        '/api/auth/logout',
+        { method: 'POST' },
+        { triggerUnauthorizedOn401: false }
+      );
+    } finally {
+      setAuthToken(null);
+    }
+  },
 
   getSession: () =>
     requestJson<SessionStatusResponse>('/api/auth/me', undefined, {
@@ -276,17 +310,22 @@ export const api = {
     deliverables: DeliverableItem[];
     questions: ClarificationQuestion[];
   }): Promise<{ blob: Blob; filename: string }> => {
+    const authToken = getAuthToken();
     const response = await fetch(`${API_BASE}/api/export/pdf`, {
       method: 'POST',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'X-Requested-With': 'BriefReady-UI',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: JSON.stringify(payload),
     });
-    if (response.status === 401 && unauthorizedHandler) {
-      unauthorizedHandler();
+    if (response.status === 401) {
+      setAuthToken(null);
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
       throw new ApiError('Session expired. Please log in again.', 401, 'unauthorized', false);
     }
     if (!response.ok) {
