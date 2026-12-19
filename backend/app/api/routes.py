@@ -10,6 +10,7 @@ from app.agents.gemini_analyst import (
     LLMTimeoutError,
     LLMUpstreamError,
 )
+from app.api.auth_routes import require_authenticated_user
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.schemas.analysis import (
@@ -29,6 +30,7 @@ from app.schemas.analysis import (
     VerifyEvidenceRequest,
     VerifyEvidenceResponse,
 )
+from app.schemas.auth import AuthUser
 from app.services.analyzer import AnalysisPipeline
 from app.services.brief_builder import build_project_brief, synthesize_questions
 from app.services.clarification import ClarificationPipeline
@@ -79,7 +81,9 @@ async def public_config(settings: Settings = Depends(get_settings)) -> PublicCon
 
 
 @router.get("/evaluation")
-async def get_evaluation_report() -> dict:
+async def get_evaluation_report(
+    _: AuthUser = Depends(require_authenticated_user),
+) -> dict:
     report_path = Path(__file__).resolve().parents[2] / "evaluation" / "latest_report.json"
     if not report_path.exists():
         raise HTTPException(
@@ -96,6 +100,7 @@ async def get_evaluation_report() -> dict:
 )
 async def analyze_request(
     payload: AnalyzeRequest,
+    _: AuthUser = Depends(require_authenticated_user),
     settings: Settings = Depends(get_settings),
     pipeline: AnalysisPipeline = Depends(get_pipeline),
 ) -> AnalyzeResponse:
@@ -141,6 +146,7 @@ async def analyze_request(
 )
 async def clarify_request(
     payload: ClarifyRequest,
+    _: AuthUser = Depends(require_authenticated_user),
     settings: Settings = Depends(get_settings),
     pipeline: ClarificationPipeline = Depends(get_clarification_pipeline),
 ) -> ClarifyResponse:
@@ -182,12 +188,16 @@ async def clarify_request(
 @router.post("/verify-evidence", response_model=VerifyEvidenceResponse)
 async def verify_evidence_endpoint(
     payload: VerifyEvidenceRequest,
+    _: AuthUser = Depends(require_authenticated_user),
 ) -> VerifyEvidenceResponse:
     return verify_evidence_batch(payload.original_text, payload.items)
 
 
 @router.post("/generate-brief", response_model=ProjectBrief)
-async def generate_brief_endpoint(payload: GenerateBriefRequest) -> ProjectBrief:
+async def generate_brief_endpoint(
+    payload: GenerateBriefRequest,
+    _: AuthUser = Depends(require_authenticated_user),
+) -> ProjectBrief:
     return build_project_brief(
         project_name=payload.project_name,
         client_name=payload.client_name,
@@ -202,6 +212,7 @@ async def generate_brief_endpoint(payload: GenerateBriefRequest) -> ProjectBrief
 @router.post("/generate-questions", response_model=GenerateQuestionsResponse)
 async def generate_questions_endpoint(
     payload: GenerateQuestionsRequest,
+    _: AuthUser = Depends(require_authenticated_user),
 ) -> GenerateQuestionsResponse:
     questions = synthesize_questions(
         requirements=payload.requirements,
@@ -215,6 +226,7 @@ async def generate_questions_endpoint(
 @router.post("/export/markdown", response_model=MarkdownExportResponse)
 async def export_markdown_endpoint(
     payload: ExportBriefRequest,
+    _: AuthUser = Depends(require_authenticated_user),
 ) -> MarkdownExportResponse:
     return MarkdownExportResponse(
         filename=safe_filename(payload.project_name, "md"),
@@ -223,7 +235,10 @@ async def export_markdown_endpoint(
 
 
 @router.post("/export/pdf")
-async def export_pdf_endpoint(payload: ExportBriefRequest) -> Response:
+async def export_pdf_endpoint(
+    payload: ExportBriefRequest,
+    _: AuthUser = Depends(require_authenticated_user),
+) -> Response:
     pdf_bytes = render_pdf(payload)
     filename = safe_filename(payload.project_name, "pdf")
     return Response(

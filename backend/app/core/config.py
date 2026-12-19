@@ -20,6 +20,19 @@ class Settings(BaseSettings):
     min_request_chars: int = 5
     rate_limit_per_minute: int = 30
 
+    # Authentication & Admin Access Account (salted PBKDF2-SHA256 hash; never plaintext password)
+    auth_db_path: str = "data/auth.db"
+    auth_session_secret: str = ""
+    auth_session_ttl_hours: int = 8
+    admin_demo_email: str = "admin@briefready.ai"
+    admin_demo_name: str = "Admin Account"
+    admin_demo_role: str = "admin"
+    admin_demo_password_salt: str = "d7cf9904d2b88f8cf59bd91178965a25"
+    admin_demo_password_hash: str = (
+        "dd189d0cb3216e870119793f99d05c8ab36a8075fd3bb8c5335d639e63f070ea"
+    )
+    admin_demo_password: str = ""
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

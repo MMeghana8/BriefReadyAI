@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppShell } from '../App';
 import { ClarificationQuestions } from '../components/ClarificationQuestions';
 import { DeliverablesChecklist } from '../components/DeliverablesChecklist';
 import { InputWorkspace } from '../components/InputWorkspace';
@@ -11,7 +13,9 @@ import { ClarificationPage } from '../pages/ClarificationPage';
 import { EditBriefPage } from '../pages/EditBriefPage';
 import { ExportPage } from '../pages/ExportPage';
 import { HomePage } from '../pages/HomePage';
+import { ADMIN_DEMO_EMAIL, ADMIN_DEMO_PASSWORD, LoginPage } from '../pages/LoginPage';
 import { ResultsPage } from '../pages/ResultsPage';
+import { api } from '../services/api';
 import type { AnalyzeResponse, DeliverableItem } from '../types/analysis';
 
 const SAMPLE_ANALYSIS: AnalyzeResponse = {
@@ -547,5 +551,161 @@ describe('Voice Input Multilingual & Error Handling (Improvement 2)', () => {
       holder.instance!.onerror?.({ error: 'not-allowed' });
     });
     expect(await screen.findByText(/Microphone permission was denied/i)).toBeInTheDocument();
+  });
+});
+
+describe('Admin Access Authentication & Protected Routing', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders login page with visible admin credentials, copy buttons, password toggle, and validation', async () => {
+    const user = userEvent.setup();
+    const writeSpy = vi.spyOn(navigator.clipboard, 'writeText');
+    const onLogin = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <LoginPage
+        onLogin={onLogin}
+        isSubmitting={false}
+        errorMessage={null}
+      />
+    );
+
+    expect(screen.getByText('Welcome back to BriefReady AI')).toBeInTheDocument();
+    expect(screen.getByText(ADMIN_DEMO_EMAIL)).toBeInTheDocument();
+    expect(screen.getByText(ADMIN_DEMO_PASSWORD)).toBeInTheDocument();
+
+    // Copy username and password
+    await user.click(screen.getByRole('button', { name: /Copy username/i }));
+    expect(writeSpy).toHaveBeenCalledWith(ADMIN_DEMO_EMAIL);
+
+    await user.click(screen.getByRole('button', { name: /Copy password/i }));
+    expect(writeSpy).toHaveBeenCalledWith(ADMIN_DEMO_PASSWORD);
+
+    // Empty submit validation
+    await user.click(screen.getByRole('button', { name: /Log In/i }));
+    expect(await screen.findByText(/Please enter your email or username/i)).toBeInTheDocument();
+    expect(onLogin).not.toHaveBeenCalled();
+
+    // Password visibility toggle
+    const pwInput = screen.getByLabelText(/^Password$/i);
+    expect(pwInput).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: /Show password/i }));
+    expect(pwInput).toHaveAttribute('type', 'text');
+    await user.click(screen.getByRole('button', { name: /Hide password/i }));
+    expect(pwInput).toHaveAttribute('type', 'password');
+
+    // Fill admin credentials & submit
+    await user.click(screen.getByRole('button', { name: /Auto-fill/i }));
+    await user.click(screen.getByRole('button', { name: /Log In/i }));
+    await waitFor(() =>
+      expect(onLogin).toHaveBeenCalledWith(ADMIN_DEMO_EMAIL, ADMIN_DEMO_PASSWORD)
+    );
+  });
+
+  it('redirects unauthenticated protected routes to /login, allows login, persists refresh, and logs out', async () => {
+    const user = userEvent.setup();
+    let loggedIn = false;
+
+    vi.spyOn(api, 'getHealth').mockResolvedValue({
+      status: 'ok',
+      version: '2.0.0',
+      environment: 'test',
+      llm_provider: 'Google Gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      llm_configured: true,
+    });
+    vi.spyOn(api, 'getConfig').mockResolvedValue({
+      app_name: 'BriefReady AI',
+      version: '2.0.0',
+      supported_languages: ['English', 'Hindi', 'Kannada', 'Telugu'],
+      max_request_chars: 25000,
+      min_request_chars: 5,
+      llm_provider: 'Google Gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      llm_configured: true,
+      pdf_export_enabled: true,
+      voice_input_supported_note: 'Supported',
+    });
+    vi.spyOn(api, 'getSession').mockImplementation(async () => {
+      if (!loggedIn) {
+        return { authenticated: false, user: null };
+      }
+      return {
+        authenticated: true,
+        user: {
+          email: ADMIN_DEMO_EMAIL,
+          display_name: 'Admin Account',
+          role: 'admin',
+        },
+      };
+    });
+    vi.spyOn(api, 'login').mockImplementation(async (email, password) => {
+      if (email === ADMIN_DEMO_EMAIL && password === ADMIN_DEMO_PASSWORD) {
+        loggedIn = true;
+        return {
+          authenticated: true,
+          user: {
+            email: ADMIN_DEMO_EMAIL,
+            display_name: 'Admin Account',
+            role: 'admin',
+          },
+          expires_at: '2026-12-20T00:00:00Z',
+          message: 'Signed in successfully.',
+        };
+      }
+      throw new Error('Invalid email or password.');
+    });
+    vi.spyOn(api, 'logout').mockImplementation(async () => {
+      loggedIn = false;
+      return { authenticated: false, message: 'Signed out successfully.' };
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/generate']}>
+          <AppShell />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    // Unauthenticated user visiting protected /generate sees login page
+    expect(await screen.findByText('Welcome back to BriefReady AI')).toBeInTheDocument();
+
+    // Incorrect credentials rejected
+    await user.type(screen.getByLabelText(/Username \/ Email/i), ADMIN_DEMO_EMAIL);
+    await user.type(screen.getByLabelText(/^Password$/i), 'WrongPass!');
+    await user.click(screen.getByRole('button', { name: /Log In/i }));
+    expect(await screen.findByText(/Invalid email or password/i)).toBeInTheDocument();
+
+    // Correct admin credentials redirect to protected /generate page + show Admin Account header
+    await user.click(screen.getByRole('button', { name: /Auto-fill/i }));
+    await user.click(screen.getByRole('button', { name: /Log In/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Brief Generator' })).toBeInTheDocument();
+    expect(screen.getAllByText('Admin Account').length).toBeGreaterThanOrEqual(1);
+
+    // Simulating a page refresh with an active valid session keeps user authenticated
+    const qcRefresh = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const refreshed = render(
+      <QueryClientProvider client={qcRefresh}>
+        <MemoryRouter initialEntries={['/']}>
+          <AppShell />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(await refreshed.findByRole('heading', { name: 'BriefReady AI' })).toBeInTheDocument();
+    refreshed.unmount();
+
+    // Logout clears session and returns to login page
+    await user.click(screen.getAllByRole('button', { name: /Log Out/i })[0]);
+    expect(await screen.findByText('Welcome back to BriefReady AI')).toBeInTheDocument();
   });
 });

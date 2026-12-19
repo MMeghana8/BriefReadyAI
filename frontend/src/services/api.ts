@@ -10,11 +10,14 @@ import type {
   EvaluationReport,
   EvidenceCheckInput,
   HealthResponse,
+  LoginResponse,
+  LogoutResponse,
   MissingDecisionItem,
   OutputLanguage,
   ProjectBrief,
   PublicConfigResponse,
   RequirementItem,
+  SessionStatusResponse,
   VerifyEvidenceResponse,
 } from '../types/analysis';
 
@@ -26,6 +29,7 @@ export type ApiErrorCategory =
   | 'timeout'
   | 'rate_limit'
   | 'validation'
+  | 'unauthorized'
   | 'configuration'
   | 'upstream'
   | 'unknown';
@@ -49,11 +53,24 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 function classifyHttpError(
   status: number,
   detail: string
 ): { category: ApiErrorCategory; message: string; retryable: boolean } {
   const lower = detail.toLowerCase();
+  if (status === 401) {
+    return {
+      category: 'unauthorized',
+      message: detail || 'Session expired or authentication required. Please log in.',
+      retryable: false,
+    };
+  }
   if (status === 422 || status === 400) {
     return { category: 'validation', message: detail, retryable: false };
   }
@@ -91,19 +108,26 @@ function classifyHttpError(
   return { category: 'unknown', message: detail, retryable: status >= 500 };
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { triggerUnauthorizedOn401?: boolean }
+): Promise<T> {
+  const trigger401 = options?.triggerUnauthorizedOn401 ?? true;
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'BriefReady-UI',
         ...(init?.headers || {}),
       },
     });
   } catch {
     throw new ApiError(
-      `Unable to reach the BriefReady AI backend server (${API_BASE || 'local /api proxy'}). Ensure the backend is running and your connection is active. Your input has been preserved.`,
+      `Unable to reach the BriefReady AI backend server (${API_BASE || 'local /api proxy'}). Ensure the backend is running and your connection is active.`,
       0,
       'network',
       true
@@ -129,16 +153,61 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep default detail message
     }
+    if (response.status === 401 && trigger401 && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     const classified = classifyHttpError(response.status, detail);
     throw new ApiError(classified.message, response.status, classified.category, classified.retryable);
   }
 
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(
+      'Received an invalid response format from the BriefReady AI server.',
+      response.status,
+      'upstream',
+      true
+    );
+  }
 }
 
 export const api = {
-  getHealth: () => requestJson<HealthResponse>('/api/health'),
-  getConfig: () => requestJson<PublicConfigResponse>('/api/config'),
+  getHealth: () => requestJson<HealthResponse>('/api/health', undefined, { triggerUnauthorizedOn401: false }),
+  getConfig: () => requestJson<PublicConfigResponse>('/api/config', undefined, { triggerUnauthorizedOn401: false }),
+
+  login: async (email: string, password: string): Promise<LoginResponse> => {
+    const res = await requestJson<LoginResponse>(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      },
+      { triggerUnauthorizedOn401: false }
+    );
+    if (!res?.authenticated || !res?.user?.email) {
+      throw new ApiError(
+        'Received an invalid authentication response from the server.',
+        502,
+        'upstream',
+        true
+      );
+    }
+    return res;
+  },
+
+  logout: () =>
+    requestJson<LogoutResponse>(
+      '/api/auth/logout',
+      { method: 'POST' },
+      { triggerUnauthorizedOn401: false }
+    ),
+
+  getSession: () =>
+    requestJson<SessionStatusResponse>('/api/auth/me', undefined, {
+      triggerUnauthorizedOn401: false,
+    }),
+
   getEvaluationReport: () => requestJson<EvaluationReport>('/api/evaluation'),
 
   analyzeRequest: (payload: AnalyzeRequestPayload) =>
@@ -209,9 +278,17 @@ export const api = {
   }): Promise<{ blob: Blob; filename: string }> => {
     const response = await fetch(`${API_BASE}/api/export/pdf`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'BriefReady-UI',
+      },
       body: JSON.stringify(payload),
     });
+    if (response.status === 401 && unauthorizedHandler) {
+      unauthorizedHandler();
+      throw new ApiError('Session expired. Please log in again.', 401, 'unauthorized', false);
+    }
     if (!response.ok) {
       throw new ApiError(`PDF export failed (${response.status}).`, response.status, 'unknown', true);
     }

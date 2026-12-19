@@ -1,3 +1,27 @@
+export interface AuthUser {
+  email: string;
+  display_name: string;
+  role: string;
+}
+
+export interface LoginResponse {
+  authenticated: boolean;
+  user: AuthUser;
+  expires_at: string;
+  message: string;
+}
+
+export interface SessionStatusResponse {
+  authenticated: boolean;
+  user?: AuthUser | null;
+  expires_at?: string | null;
+}
+
+export interface LogoutResponse {
+  authenticated: boolean;
+  message: string;
+}
+
 export type RequirementCategory =
   | 'functional'
   | 'non_functional'

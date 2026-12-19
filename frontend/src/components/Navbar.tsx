@@ -7,33 +7,41 @@ import {
   FolderClock,
   Home,
   LayoutList,
+  LogOut,
   Menu,
   MessageSquareMore,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import type { HealthResponse } from '../types/analysis';
+import type { AuthUser, HealthResponse } from '../types/analysis';
 
 interface NavbarProps {
   health?: HealthResponse;
+  user?: AuthUser | null;
   savedCount: number;
   hasActiveAnalysis: boolean;
   pendingClarificationsCount?: number;
   onOpenHistory: () => void;
+  onLogout?: () => void;
+  isLoggingOut?: boolean;
 }
 
 const SIDEBAR_STORAGE_KEY = 'briefready_sidebar_collapsed_v1';
 
 export function Navbar({
   health,
+  user,
   savedCount,
   hasActiveAnalysis,
   pendingClarificationsCount = 0,
   onOpenHistory,
+  onLogout,
+  isLoggingOut = false,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -219,8 +227,31 @@ export function Navbar({
         </div>
       </div>
 
-      {/* API Status Footer */}
-      <div className={isCompact ? 'border-t border-slate-200 p-2.5' : 'border-t border-slate-200 p-4'}>
+      {/* API Status + Mobile Account Footer */}
+      <div className={isCompact ? 'space-y-2 border-t border-slate-200 p-2.5' : 'space-y-2.5 border-t border-slate-200 p-4'}>
+        {user && !isCompact && onLogout && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 lg:hidden">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 shrink-0 text-blue-600" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-slate-900">{user.display_name}</p>
+                <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onLogout();
+                onNavigate?.();
+              }}
+              disabled={isLoggingOut}
+              className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {isLoggingOut ? 'Logging out...' : 'Log Out'}
+            </button>
+          </div>
+        )}
         <span
           title={statusLabel}
           className={`inline-flex w-full items-center rounded-lg border text-xs font-semibold ${
@@ -261,6 +292,19 @@ export function Navbar({
             <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
             {health ? (health.llm_configured ? 'Ready' : 'Key Req') : 'API...'}
           </span>
+
+          {user && onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={isLoggingOut}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              aria-label="Log out"
+              title={`Log out (${user.email})`}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           <button
             type="button"

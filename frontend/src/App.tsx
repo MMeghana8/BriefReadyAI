@@ -1,6 +1,14 @@
-import { QueryClient, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, LogOut, UserCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { SavedProjectsDrawer } from './components/SavedProjectsDrawer';
 import { useLocalWorkspace } from './hooks/useLocalWorkspace';
@@ -9,9 +17,10 @@ import { EditBriefPage } from './pages/EditBriefPage';
 import { ExportPage } from './pages/ExportPage';
 import { GeneratorPage } from './pages/GeneratorPage';
 import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
 import { ReliabilityPage } from './pages/ReliabilityPage';
 import { ResultsPage } from './pages/ResultsPage';
-import { ApiError, api } from './services/api';
+import { ApiError, api, setUnauthorizedHandler } from './services/api';
 import type { AnalyzeRequestPayload } from './types/analysis';
 
 const queryClient = new QueryClient({
@@ -25,8 +34,11 @@ const queryClient = new QueryClient({
 
 export function AppShell() {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const lastAnalyzePayloadRef = useRef<AnalyzeRequestPayload | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
 
   const {
     draft,
@@ -44,9 +56,64 @@ export function AppShell() {
     queryFn: api.getHealth,
   });
 
+  const sessionQuery = useQuery({
+    queryKey: ['authSession'],
+    queryFn: async () => {
+      try {
+        return await api.getSession();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          return { authenticated: false, user: null };
+        }
+        throw err;
+      }
+    },
+    retry: false,
+  });
+
+  const isAuthenticated = Boolean(sessionQuery.data?.authenticated && sessionQuery.data?.user);
+  const currentUser = isAuthenticated ? sessionQuery.data!.user! : null;
+
   const configQuery = useQuery({
     queryKey: ['config'],
     queryFn: api.getConfig,
+  });
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      qc.setQueryData(['authSession'], { authenticated: false, user: null });
+      setSessionNotice('Your session has expired. Please log in again.');
+      navigate('/login', { replace: true });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigate, qc]);
+
+  const fromPath =
+    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/';
+  const postLoginPath = fromPath === '/login' ? '/' : fromPath;
+
+  const loginMutation = useMutation({
+    mutationFn: ({ email, password }: { email: string; password: string }) =>
+      api.login(email, password),
+    onSuccess: (data) => {
+      setSessionNotice(null);
+      qc.setQueryData(['authSession'], {
+        authenticated: true,
+        user: data.user,
+        expires_at: data.expires_at,
+      });
+      navigate(postLoginPath, { replace: true });
+    },
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: api.logout,
+    onSettled: () => {
+      qc.setQueryData(['authSession'], { authenticated: false, user: null });
+      qc.removeQueries({ queryKey: ['evaluation'] });
+      setSessionNotice(null);
+      navigate('/login', { replace: true });
+    },
   });
 
   const analyzeMutation = useMutation({
@@ -97,6 +164,45 @@ export function AppShell() {
     },
   });
 
+  if (sessionQuery.isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div
+          role="status"
+          className="inline-flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm font-medium text-slate-700 shadow-sm"
+        >
+          <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+          Verifying session...
+        </div>
+      </div>
+    );
+  }
+
+  // Public Login route
+  if (!isAuthenticated) {
+    return (
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <LoginPage
+              onLogin={async (email, password) => {
+                await loginMutation.mutateAsync({ email, password });
+              }}
+              isSubmitting={loginMutation.isPending}
+              errorMessage={loginMutation.error?.message || null}
+              sessionNotice={sessionNotice}
+            />
+          }
+        />
+        <Route
+          path="*"
+          element={<Navigate to="/login" replace state={{ from: location }} />}
+        />
+      </Routes>
+    );
+  }
+
   const pendingCount = activeAnalysis
     ? activeAnalysis.requirements.filter((r) => r.status !== 'confirmed').length +
       activeAnalysis.ambiguities.filter((a) => !a.resolved).length +
@@ -115,19 +221,49 @@ export function AppShell() {
 
       <Navbar
         health={healthQuery.data}
+        user={currentUser}
         savedCount={savedAnalyses.length}
         hasActiveAnalysis={Boolean(activeAnalysis)}
         pendingClarificationsCount={pendingCount}
         onOpenHistory={() => setHistoryOpen(true)}
+        onLogout={() => logoutMutation.mutate()}
+        isLoggingOut={logoutMutation.isPending}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* Desktop Dashboard Header Bar with Admin Account & Logout */}
+        <div className="hidden items-center justify-between border-b border-slate-200 bg-white px-6 py-2.5 lg:flex lg:px-10">
+          <p className="text-xs font-medium text-slate-500">
+            Authenticated Workspace &middot; Evidence-Verified Requirement Engineering
+          </p>
+          <div className="flex items-center gap-3">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
+              <UserCheck className="h-3.5 w-3.5 text-blue-600" />
+              <span className="font-semibold text-slate-800">
+                {currentUser?.display_name || 'Admin Account'}
+              </span>
+              <span className="text-slate-400">&middot;</span>
+              <span className="text-slate-600">{currentUser?.email}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5 text-slate-500" />
+              {logoutMutation.isPending ? 'Logging out...' : 'Log Out'}
+            </button>
+          </div>
+        </div>
+
         <main
           id="main-content"
           tabIndex={-1}
           className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 sm:py-8 lg:px-10"
         >
           <Routes>
+            <Route path="/login" element={<Navigate to={postLoginPath} replace />} />
             <Route path="/" element={<HomePage activeAnalysis={activeAnalysis} />} />
             <Route
               path="/generate"

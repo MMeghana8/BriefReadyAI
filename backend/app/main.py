@@ -1,16 +1,26 @@
+from contextlib import asynccontextmanager
 import logging
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth_routes import router as auth_router
 from app.api.routes import router as api_router
 from app.core.config import get_settings
+from app.services.auth import get_auth_store
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("briefready")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    settings = get_settings()
+    get_auth_store(settings)
+    yield
 
 
 def create_app() -> FastAPI:
@@ -21,13 +31,14 @@ def create_app() -> FastAPI:
         description="AI-powered Requirement Engineering and Project Scope Analysis Platform",
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_origin_regex=r"^https://[a-zA-Z0-9.-]+\.(netlify\.app|vercel\.app)$",
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
@@ -41,10 +52,8 @@ def create_app() -> FastAPI:
             content={"detail": "An unexpected internal error occurred. Please try again."},
         )
 
+    app.include_router(auth_router)
     app.include_router(api_router)
-    @app.get("/api/health")
-    async def health():
-     return {"status": "ok"}
 
     @app.get("/")
     async def root() -> dict[str, str]:
